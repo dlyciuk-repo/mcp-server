@@ -27,6 +27,8 @@ async def test_stdio_server_serves_the_token_owner(tmp_path: Path, mode: str) ->
         "PATH": os.environ.get("PATH", ""),
         "DOMAIN_OPS_DB_PATH": str(db),
         "DOMAIN_OPS_TOKEN": token,
+        "DOMAIN_OPS_REQUEST_STATE_KEY": "ab" * 32,
+        "HOME": str(tmp_path),  # no access to the developer's Keychain from this test
     }
     params = StdioServerParameters(
         command=sys.executable, args=["-m", "domain_ops.cli", "serve"], env=env, cwd=str(tmp_path)

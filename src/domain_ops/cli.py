@@ -19,9 +19,11 @@ from domain_ops.config import (
     MissingSecretError,
     SecretStore,
     Settings,
+    load_request_state_key,
     load_stdio_token,
     token_account,
 )
+from domain_ops.domain.changes import ChangeService
 from domain_ops.server import Deps, build_server
 from domain_ops.storage.repository import Repository, connect
 from domain_ops.tools.runner import StaticIdentity
@@ -36,6 +38,7 @@ def serve(settings: Settings, store: SecretStore) -> int:
     repo.init_schema()
     try:
         customer_id = customer_for_token(repo, load_stdio_token(settings, store))
+        state_key = load_request_state_key(store)
     except (MissingSecretError, UnknownTokenError) as exc:
         repo.close()
         print(f"domain-ops: {exc} Server not started.", file=sys.stderr)
@@ -61,6 +64,8 @@ def serve(settings: Settings, store: SecretStore) -> int:
                     timeout_s=settings.upstream_timeout_s,
                 ),
                 identity=StaticIdentity(customer_id),
+                changes=ChangeService(repo, clock),
+                request_state_key=state_key,
             )
             await build_server(deps).run_stdio_async()
 

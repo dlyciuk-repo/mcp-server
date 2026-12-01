@@ -46,3 +46,23 @@ Not verified in M0 (needs a human at a real client):
 - Tool parameters that need business validation (domain, record type) are typed as `str` in the signature and validated in the body, so a bad value returns `VALIDATION_ERROR` with `field` instead of the SDK's text-only error. The JSON Schema still lists allowed values (`enum` via `json_schema_extra`) for the model.
 - Every tool runs through `tools/runner.py`, which compares the raw call arguments with the tool's allowed names and rejects anything else with `VALIDATION_ERROR` (fixes the D2 finding that the SDK drops unknown top-level arguments). A smuggled `customer_id` is rejected, not ignored.
 - Nested Pydantic models (M2 operations) keep `extra="forbid"`; their schema errors may still come back as SDK text. Decide in M2 whether to validate the `changes` payload in the body as well.
+
+## D4. Write flow on SDK 2.3 (M2)
+
+- **Resolver union must name the member classes.** The tool parameter is `Annotated[AcceptedElicitation[Confirm] | DeclinedElicitation | CancelledElicitation | Blocked | Replayed, Resolve(...)]`. Written as `ElicitationResult[Confirm] | ...`, the SDK does not recognise the outcome opt-in, passes only the unwrapped `Confirm` and aborts the call on decline, so the decline would never reach the audit.
+- **A resolver value that is not `Elicit(...)` arrives wrapped** as `AcceptedElicitation(data=<value>)`. The tool body unwraps `Blocked` and `Replayed` before anything else. Client answers are validated against the `Confirm` schema, so a client cannot forge a `Blocked` or `Replayed`.
+- **No `from __future__ import annotations` in `tools/changes.py`**: `Resolve(...)` points at closures, so annotations must be evaluated when the tool is defined.
+- **Confirmation outcomes** stored in the audit: `approved`, `declined`, `cancelled`, `not_confirmed` (accept with `confirm: false`).
+- **Diff records carry no `record_id`.** The ID sits on the diff entry (null for a create until it is applied), the record has `name`, `type`, `value`, `ttl`, `priority`.
+- **Validation runs in the tool body** for `changes` too (D3): the parameter is typed `list[dict]` with the full operation schema inlined via `json_schema_extra`, and `domain/operations.py` maps Pydantic errors to `VALIDATION_ERROR` with a `changes[i].field` path.
+- **Multicast addresses** pass `ipaddress.is_global` for some ranges (e.g. `224.0.0.1`), so `is_multicast` is checked as well.
+- **Headless `claude -p` cancels every elicitation** (2026-12-01, observed: `confirmation_outcome = cancelled`). The server fails closed, so nothing changes, but the demo needs an interactive Claude Code session.
+- **Claude Code desktop app (Code tab) declines elicitation without showing a dialog** (2026-12-01, observed: `confirmation_outcome = declined` about 5 s after the proposal, user saw no dialog). Same fail-closed result. The demo uses the Claude Code CLI in a terminal unless that also fails.
+
+## D5. Accept approves: `confirm` defaults to true
+
+The first form had `confirm` defaulting to false, so approving needed two actions: tick the field, then accept. In the Claude Code CLI a real user pressed accept twice and both changes were refused (`not_confirmed`). The field now defaults to true: accept approves, declining or cancelling refuses. An unticked field also refuses, but whether a client lets the user untick it is not guaranteed (in the Claude Code CLI, Enter submits it ticked), so the form tells the user to decline or cancel to refuse. The protection is unchanged: the dialog is shown by the client, its text is built by the server, and the model cannot answer it. An accept without content also approves, since the default applies.
+
+## D6. Error text repeats the structured details
+
+Some clients pass only the text part of a tool result to the model. The text of an error result now carries `field`, `retry_after_s` and `current_status` too, e.g. `VALIDATION_ERROR (field: changes[0].value): ...`, and hints no longer point at structured keys the model may not see. Found in a Claude Code CLI run on 2026-12-01.

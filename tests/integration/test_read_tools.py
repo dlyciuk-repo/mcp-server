@@ -23,8 +23,9 @@ async def call(server: Any, tool: str, args: dict[str, Any]) -> Any:
 async def test_tools_are_listed_with_annotations_and_schemas(server: Any) -> None:
     async with Client(server, mode=MODERN) as client:
         tools = {t.name: t for t in (await client.list_tools()).tools}
-    assert set(tools) == {"lookup_domain", "resolve_dns", "list_my_domains", "list_dns_records"}
-    for name, tool in tools.items():
+    read = {"lookup_domain", "resolve_dns", "list_my_domains", "list_dns_records"}
+    assert read <= set(tools)
+    for name, tool in ((n, t) for n, t in tools.items() if n in read):
         assert tool.annotations is not None and tool.annotations.read_only_hint is True, name
         assert tool.annotations.destructive_hint is False
         assert tool.output_schema is not None and tool.output_schema.get("additionalProperties") is False

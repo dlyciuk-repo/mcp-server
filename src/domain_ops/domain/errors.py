@@ -24,7 +24,7 @@ class ErrorCode(StrEnum):
 
 
 DEFAULT_HINTS: dict[ErrorCode, str] = {
-    ErrorCode.VALIDATION_ERROR: "Fix the field named in 'field' and try again.",
+    ErrorCode.VALIDATION_ERROR: "Fix the field named above and try again.",
     ErrorCode.DOMAIN_NOT_FOUND: "Use list_my_domains to see the domains you can manage.",
     ErrorCode.CHANGE_NOT_FOUND: "Create a new proposal with propose_dns_change.",
     ErrorCode.PROPOSAL_EXPIRED: "Create a new proposal with propose_dns_change.",
@@ -33,7 +33,7 @@ DEFAULT_HINTS: dict[ErrorCode, str] = {
     ErrorCode.INVALID_CHANGE_STATE: "Create a new proposal if a change is still needed.",
     ErrorCode.CONFIRMATION_DECLINED: "Do not retry without a new request from the user.",
     ErrorCode.CONFIRMATION_UNAVAILABLE: "The change requires an MCP client that supports confirmations.",
-    ErrorCode.RATE_LIMITED: "Wait the number of seconds in 'retry_after_s' before trying again.",
+    ErrorCode.RATE_LIMITED: "Wait the number of seconds given above before trying again.",
     ErrorCode.UPSTREAM_UNAVAILABLE: "The registry or resolver did not respond; try again later.",
     ErrorCode.DOMAIN_NOT_REGISTERED: "The domain is not registered; there is nothing to look up.",
     ErrorCode.RDAP_UNSUPPORTED_TLD: (

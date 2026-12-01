@@ -77,3 +77,21 @@ def load_stdio_token(settings: Settings, store: SecretStore, env: dict[str, str]
         "No customer token. Set DOMAIN_OPS_PROFILE to a profile created with "
         "`domain-ops tokens create`, or DOMAIN_OPS_TOKEN in CI/Docker."
     )
+
+
+MIN_REQUEST_STATE_KEY_BYTES = 32
+
+
+def load_request_state_key(store: SecretStore, env: dict[str, str] | None = None) -> bytes:
+    """Key sealing requestState: Keychain first, DOMAIN_OPS_REQUEST_STATE_KEY (hex) in CI/Docker."""
+    environ = os.environ if env is None else env
+    raw = store.get(REQUEST_STATE_KEY_ACCOUNT) or environ.get("DOMAIN_OPS_REQUEST_STATE_KEY")
+    if not raw:
+        raise MissingSecretError("No request-state key. Run `domain-ops secrets init` once.")
+    try:
+        key = bytes.fromhex(raw)
+    except ValueError:
+        raise MissingSecretError("The request-state key is not valid hex.") from None
+    if len(key) < MIN_REQUEST_STATE_KEY_BYTES:
+        raise MissingSecretError("The request-state key is shorter than 32 bytes.")
+    return key

@@ -68,3 +68,53 @@ class ZoneRecords(_Strict):
     domain: str
     zone_version: int
     records: list[DnsRecord]
+
+
+# M2: changes
+
+
+class RecordData(_Strict):
+    """A record without its ID, as it appears in a diff."""
+
+    name: str
+    type: str
+    value: str
+    ttl: int
+    priority: int | None
+
+
+class DiffEntry(_Strict):
+    operation: Literal["create", "update", "delete"]
+    record_id: str | None
+    before: RecordData | None
+    after: RecordData | None
+
+
+class ProposeResult(_Strict):
+    change_id: str
+    domain: str
+    status: Literal["proposed"]
+    zone_version: int
+    expires_at: datetime
+    diff: list[DiffEntry]
+    warnings: list[str]
+
+
+class ApplyResult(_Strict):
+    change_id: str
+    domain: str
+    status: Literal["applied"]
+    applied_at: datetime
+    zone_version: int
+    diff: list[DiffEntry]
+    replayed: bool
+
+
+class RollbackResult(_Strict):
+    change_id: str
+    domain: str
+    status: Literal["rolled_back"]
+    rolled_back_at: datetime
+    zone_version: int
+    diff: list[DiffEntry]
+    replayed: bool

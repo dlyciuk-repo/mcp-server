@@ -1,5 +1,4 @@
--- Domain Ops schema (M1: customers, tokens, zones, records).
--- Changes, audit and rate limits are added in M2/M3.
+-- Domain Ops schema.
 
 CREATE TABLE IF NOT EXISTS customers (
     id   TEXT PRIMARY KEY,
@@ -33,3 +32,38 @@ CREATE TABLE IF NOT EXISTS records (
 );
 
 CREATE INDEX IF NOT EXISTS records_domain ON records(domain);
+
+-- M2: change proposals and their lifecycle (PRD 4.4).
+CREATE TABLE IF NOT EXISTS changes (
+    id                   TEXT PRIMARY KEY,
+    customer_id          TEXT NOT NULL REFERENCES customers(id),
+    domain               TEXT NOT NULL REFERENCES domains(name),
+    status               TEXT NOT NULL
+                         CHECK (status IN ('proposed', 'applied', 'declined', 'expired', 'rolled_back')),
+    zone_version         INTEGER NOT NULL,
+    plan_json            TEXT NOT NULL,
+    warnings_json        TEXT NOT NULL,
+    created_at           TEXT NOT NULL,
+    expires_at           TEXT NOT NULL,
+    decided_at           TEXT,
+    confirmation_outcome TEXT,
+    apply_result_json    TEXT,
+    rollback_result_json TEXT
+);
+
+CREATE INDEX IF NOT EXISTS changes_customer ON changes(customer_id, created_at);
+
+-- Change audit: every lifecycle transition and every confirmation outcome.
+CREATE TABLE IF NOT EXISTS audit_log (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    at          TEXT NOT NULL,
+    customer_id TEXT NOT NULL,
+    change_id   TEXT,
+    domain      TEXT,
+    event       TEXT NOT NULL,
+    outcome     TEXT,
+    before_json TEXT,
+    after_json  TEXT
+);
+
+CREATE INDEX IF NOT EXISTS audit_customer ON audit_log(customer_id, at);

@@ -12,7 +12,7 @@ from mcp.server.mcpserver import Context
 from mcp_types import CallToolResult, TextContent
 from pydantic import BaseModel
 
-from domain_ops.domain.errors import DomainError, validation_error
+from domain_ops.domain.errors import DomainError, ErrorPayload, validation_error
 
 Handler = Callable[[str], Awaitable[tuple[BaseModel, str]]]
 
@@ -21,6 +21,10 @@ class Identity(Protocol):
     """Resolves the customer of the current request. Never from tool arguments."""
 
     def customer_id(self, ctx: Context) -> str: ...
+
+    def principal(self, ctx: Any) -> str:
+        """Same customer, from the low-level request context (used to bind requestState)."""
+        ...
 
 
 class StaticIdentity:
@@ -32,6 +36,9 @@ class StaticIdentity:
     def customer_id(self, ctx: Context) -> str:
         return self._customer_id
 
+    def principal(self, ctx: Any) -> str:
+        return self._customer_id
+
 
 def ok(model: BaseModel, text: str) -> CallToolResult:
     return CallToolResult(
@@ -40,13 +47,26 @@ def ok(model: BaseModel, text: str) -> CallToolResult:
     )
 
 
-def error(exc: DomainError) -> CallToolResult:
-    payload = exc.payload
+def error(exc: DomainError | ErrorPayload) -> CallToolResult:
+    payload = exc.payload if isinstance(exc, DomainError) else exc
     return CallToolResult(
-        content=[TextContent(type="text", text=f"{payload.code}: {payload.message} {payload.hint}")],
+        content=[TextContent(type="text", text=error_text(payload))],
         structured_content=payload.model_dump(mode="json", exclude_none=True),
         is_error=True,
     )
+
+
+def error_text(payload: ErrorPayload) -> str:
+    """Everything the model needs, in the text too: some clients show only the text part."""
+    details = []
+    if payload.field is not None:
+        details.append(f"field: {payload.field}")
+    if payload.retry_after_s is not None:
+        details.append(f"retry after: {payload.retry_after_s} s")
+    if payload.current_status is not None:
+        details.append(f"current status: {payload.current_status}")
+    suffix = f" ({'; '.join(details)})" if details else ""
+    return f"{payload.code}{suffix}: {payload.message} {payload.hint}"
 
 
 def raw_arguments(ctx: Context) -> Mapping[str, Any]:
@@ -59,18 +79,23 @@ class ToolRunner:
     def __init__(self, identity: Identity) -> None:
         self._identity = identity
 
+    def customer_id(self, ctx: Context) -> str:
+        return self._identity.customer_id(ctx)
+
+    def guard_arguments(self, ctx: Context, allowed: frozenset[str]) -> None:
+        unknown = sorted(set(raw_arguments(ctx)) - allowed)
+        if unknown:
+            # The SDK silently drops unknown top-level arguments (docs/decisions.md, D2).
+            raise validation_error(
+                unknown[0],
+                f"Unknown argument: {unknown[0]}.",
+                hint=f"Allowed arguments: {', '.join(sorted(allowed)) or 'none'}.",
+            )
+
     async def run(self, ctx: Context, allowed: frozenset[str], handler: Handler) -> CallToolResult:
         try:
-            unknown = sorted(set(raw_arguments(ctx)) - allowed)
-            if unknown:
-                # The SDK silently drops unknown top-level arguments (docs/decisions.md, D2).
-                raise validation_error(
-                    unknown[0],
-                    f"Unknown argument: {unknown[0]}.",
-                    hint=f"Allowed arguments: {', '.join(sorted(allowed)) or 'none'}.",
-                )
-            customer_id = self._identity.customer_id(ctx)
-            model, text = await handler(customer_id)
+            self.guard_arguments(ctx, allowed)
+            model, text = await handler(self.customer_id(ctx))
         except DomainError as exc:
             return error(exc)
         return ok(model, text)

@@ -88,7 +88,7 @@ Rules:
 
 ### 4.5 Resources
 
-- `audit://changes`: the customer's last 50 changes, newest first (read-only). Each entry: `change_id`, `domain`, `status`, `created_at`, `decided_at`, `confirmation_outcome` (`approved`, `declined`, `cancelled`, `unavailable` or null), `diff`.
+- `audit://changes`: the customer's last 50 changes, newest first (read-only). Each entry: `change_id`, `domain`, `status`, `created_at`, `decided_at`, `confirmation_outcome` (`approved`, `declined`, `cancelled`, `not_confirmed` or null), `diff`.
 
 ### 4.6 Tool contract
 
@@ -128,7 +128,7 @@ Structured results (Pydantic output models). Times are ISO 8601 in UTC. Besides 
 | `apply_dns_change` | `change_id`, `domain`, `status` (`applied`), `applied_at`, `zone_version` (after the write), `diff`, `replayed` (true when an earlier result is returned, section 4.4) |
 | `rollback_dns_change` | `change_id`, `domain`, `status` (`rolled_back`), `rolled_back_at`, `zone_version` (after the write), `diff` (the reverse of the applied diff), `replayed` |
 
-A `diff` is a list with one entry per operation: `operation`, `record_id` (null for a create until applied), `before` (record or null), `after` (record or null). A record in a diff has the same fields as in `list_dns_records`. `change_id` and `record_id` are random UUIDv4 strings, so they cannot be guessed.
+A `diff` is a list with one entry per operation: `operation`, `record_id` (null for a create until applied), `before` (record or null), `after` (record or null). A record in a diff has the fields of `list_dns_records` without `record_id`, which sits on the entry. `change_id` and `record_id` are random UUIDv4 strings, so they cannot be guessed.
 
 ### 4.8 Seed data
 
@@ -161,7 +161,7 @@ A `diff` is a list with one entry per operation: `operation`, `record_id` (null 
    - `apply_dns_change` and `rollback_dns_change` require confirmation via form-mode elicitation.
    - The server builds the confirmation text from the validated proposal (domain, before/after list of changes). No text from the model reaches the confirmation dialog.
    - In the 2026-07-28 specification, elicitation works through Multi Round-Trip Requests: the server returns an interim result asking for input, and the client retries the call with the answer and the echoed `requestState`. The SDK's `RequestStateSecurity` encrypts `requestState` (AES-256-GCM) and binds it to the tool (so to the operation, `apply` or `rollback`), a digest of the arguments (so to the `change_id`), the customer and a validity window of 5 minutes. The proposal's own expiry is checked again on the retry. A tampered or foreign state, or a state issued for the other operation, is rejected as a protocol error and nothing changes (`docs/decisions.md`, D2). Replaying a valid state after the change has been applied returns the stored result (idempotency), so the state needs no one-time-use tracking.
-   - Form schema: a single required boolean field `confirm` ("I approve this change"), default false. Only `accept` with `confirm: true` approves. `accept` with `confirm: false`, `decline` and `cancel` all count as declined; the audit stores which of them it was. Extra fields in the answer are ignored.
+   - Form schema: a single boolean field `confirm` ("Apply this change"), default true, so pressing accept approves in one deliberate action. `accept` with `confirm: false` (the field unticked), `decline` and `cancel` all count as declined; the audit stores which of them it was. Extra fields in the answer are ignored. (A default of false was tried first: real users pressed accept and were refused; docs/decisions.md, D5.)
    - Clients on an older protocol version (before 2026-07-28) have no MRTR. If such a client declared the `elicitation` capability and the connection has a session (stdio, or stateful HTTP), the server uses the classic server-to-client `elicitation/create` request inside the tool call, with the same server-built text and form. No `requestState` is involved there, because the answer arrives within the same call. On a stateless HTTP connection, or without the capability, the result is `CONFIRMATION_UNAVAILABLE`. Both paths sit behind one confirmation interface in `domain/confirmation.py`, so `propose`/`apply`/`rollback` logic does not depend on the protocol version. M0 confirmed that SDK 2.3 serves both paths from one resolver (`docs/decisions.md`, D2).
    - No elicitation support, a decline or a cancellation all mean no change.
    - A limitation the README must state: the confirmation is shown by the MCP client. The model cannot forge it, but a user can configure the client to auto-approve. In production, high-risk changes would need confirmation outside the client (e.g. in the customer panel). That is out of scope here.
@@ -203,7 +203,7 @@ A `diff` is a list with one entry per operation: `operation`, `record_id` (null 
 | 20 | Rollback of a change that was never applied (`proposed`, `declined` or `expired`) | `INVALID_CHANGE_STATE`, no change |
 | 21 | `apply` of a declined change | `CONFIRMATION_DECLINED`, no new dialog, no change |
 | 22 | Client on a protocol version before 2026-07-28 with the `elicitation` capability, over stdio | Confirmation via `elicitation/create`; on approval the change is applied |
-| 23 | Human answers `accept` with `confirm: false` | `CONFIRMATION_DECLINED`, no change |
+| 23 | Human answers `accept` with `confirm: false` (field unticked) | `CONFIRMATION_DECLINED`, no change |
 | 24 | `lookup_domain` for a `.test` domain | `RDAP_UNSUPPORTED_TLD`, no outbound RDAP domain query |
 | 25 | HTTP request without a token or with an unknown token | HTTP 401, no tool runs, token not logged |
 | 26 | Record name sent as a full name (`www.example.com` in zone `example.com`) or with `*` | `VALIDATION_ERROR` with a hint to send the relative name |
@@ -246,5 +246,5 @@ A `diff` is a list with one entry per operation: `operation`, `record_id` (null 
 
 ## 11. Open questions
 
-- Where to run the demo: Claude Code in the terminal (CLI) or MCP Inspector? Elicitation requests were reported as auto-declined in the VS Code extension. Settled in M0.
+- Where to run the demo: Claude Code in the terminal (CLI) or MCP Inspector? Elicitation requests were reported as auto-declined in the VS Code extension, and were observed auto-declined in the Claude Code desktop app (docs/decisions.md, D4). To check in the CLI before recording.
 - Add a variant with a real zone at a provider with an API later? Not for now.
