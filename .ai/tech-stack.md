@@ -1,6 +1,6 @@
 # Tech stack: Domain Ops MCP
 
-Version: 0.4 · Date: 2026-12-01 · Related document: `prd.md`
+Version: 0.5 · Date: 2026-12-01 · Related document: `prd.md`
 
 The stack is deliberately small: one library for MCP, one for validation, a standard database and standard quality tools. Every piece can be explained in one sentence in an interview.
 
@@ -10,14 +10,14 @@ The stack is deliberately small: one library for MCP, one for validation, a stan
 | --- | --- | --- |
 | Language | Python 3.13 | Stable, supported by every dependency, modern typing |
 | Project manager | `uv` | One tool for the environment, dependencies, lockfile and running; fast in CI and Docker |
-| MCP | Official `mcp` SDK 2.x (`MCPServer`); the exact version is pinned in M0 (`mcp>=2.x,<3`) | Supports the 2026-07-28 specification (including Multi Round-Trip Requests) and older clients from the same server; stdio and Streamable HTTP. v2 was in beta when this document was written, so M0 confirms the API before any production code |
+| MCP | Official `mcp` SDK 2.x (`MCPServer`), `mcp>=2.3,<3`, locked at 2.3.0 (M0) | Supports the 2026-07-28 specification (including Multi Round-Trip Requests) and older clients from the same server; stdio and Streamable HTTP. v2 was in beta when this document was written, so M0 confirms the API before any production code |
 | Validation | Pydantic v2 (`ConfigDict(extra="forbid")`) | Tool input and output schemas, JSON Schema for the model, unknown fields rejected |
 | Configuration | `pydantic-settings` | Typed configuration from environment variables and `.env` (non-sensitive settings only) |
 | Secrets | `keyring` (macOS Keychain backend) | Encrypted OS storage with no extra service or cost; see Secrets |
 | HTTP (RDAP, DoH) | `httpx` (async) | Timeouts, async, easy to mock in tests |
 | DNS validation | `ipaddress` (stdlib), `idna` (UTS 46) | IP addresses with private ranges rejected; normalization of domains with non-ASCII characters |
 | Database | SQLite via `sqlite3` (stdlib), schema in a SQL file, WAL and foreign keys enabled | No infrastructure; `BEGIN IMMEDIATE` on `apply` gives a consistent zone-version check and write |
-| `requestState` signing | `hmac` + `hashlib` (stdlib), key from configuration | The client echoes the state on retry, so the server must detect tampering. Signed payload: `change_id`, `customer_id`, operation (`apply`/`rollback`), expiry |
+| `requestState` protection | SDK `RequestStateSecurity` (AES-256-GCM via `cryptography`), key from configuration | The client echoes the state on retry, so the server must detect tampering. The SDK binds it to the tool, an arguments digest, the principal (`customer_id`), the audience and a TTL; no own HMAC (`docs/decisions.md`, D2) |
 | Rate limits | Fixed-window counters in a SQLite table | Per customer, survive restarts and stateless HTTP requests; no Redis needed for a single instance |
 | RDAP/DoH cache | Simple in-memory cache with a 5-minute TTL | Fewer requests to registries, no extra dependency |
 | Logging and audit | `structlog` (JSON) + `audit_log` table in SQLite | Machine-readable logs, change audit with before and after state |
@@ -45,7 +45,7 @@ Confirmations: form-mode elicitation behind one `Confirmer` interface (`domain/c
 
 | Negotiated protocol | Mechanism | State |
 | --- | --- | --- |
-| 2026-07-28 | Multi Round-Trip Requests (`InputRequiredResult` in SDK v2) | None in memory: the `change_id` lives in the database and `requestState` is HMAC-signed |
+| 2026-07-28 | Multi Round-Trip Requests (`InputRequiredResult` in SDK v2) | None in memory: the `change_id` lives in the database and `requestState` is sealed by the SDK |
 | Older, client declared `elicitation`, session available (stdio, stateful HTTP) | Classic `elicitation/create` request inside the tool call | Held by the open call |
 | Older, stateless HTTP or no `elicitation` capability | None | `CONFIRMATION_UNAVAILABLE` |
 
@@ -60,11 +60,11 @@ Clients for testing:
 
 ## Secrets
 
-Secrets (HMAC key, Bearer tokens) are never stored in plain-text files on disk. Locally they live in the macOS Keychain, which is encrypted and unlocked with the user's login.
+Secrets (request-state key, Bearer tokens) are never stored in plain-text files on disk. Locally they live in the macOS Keychain, which is encrypted and unlocked with the user's login.
 
 | Environment | Where secrets live | How the app reads them |
 | --- | --- | --- |
-| Local (macOS) | macOS Keychain, service `domain-ops-mcp` | `keyring` library in `config.py`. HMAC key created once with `uv run domain-ops secrets init` (`secrets.token_hex(32)`, account `hmac-key`). Customer tokens created with `uv run domain-ops tokens create --customer <id> --profile <name>` (`secrets.token_urlsafe(32)`, account `token:<profile>`) |
+| Local (macOS) | macOS Keychain, service `domain-ops-mcp` | `keyring` library in `config.py`. Request-state key created once with `uv run domain-ops secrets init` (`secrets.token_hex(32)`, account `request-state-key`). Customer tokens created with `uv run domain-ops tokens create --customer <id> --profile <name>` (`secrets.token_urlsafe(32)`, account `token:<profile>`) |
 | Docker | Keychain on the host, passed in at start | `make up` runs `scripts/compose-up.sh`, which reads them with `security find-generic-password -w`, exports them as environment variables and starts `docker compose up`; `docker-compose.yml` only lists the variable names. Nothing is written to the image or to a file. A bare `docker compose up` without the script fails at startup (missing secret) |
 | CI (GitHub Actions) | GitHub Actions encrypted secrets | Environment variables; tests use throwaway keys generated per run |
 
@@ -120,7 +120,7 @@ mcp-server/                 # repository root; Python package: domain_ops
 │   │   ├── models.py       # Pydantic models: operations, records, results
 │   │   ├── validation.py   # DNS rules (types, values, CNAME, TTL, IP)
 │   │   ├── errors.py       # error codes from the PRD
-│   │   ├── confirmation.py # confirmation text, requestState signing
+│   │   ├── confirmation.py # confirmation text, precheck resolvers, RequestStateSecurity setup
 │   │   └── limits.py       # per-customer limits
 │   ├── clients/
 │   │   ├── rdap.py         # IANA bootstrap + queries
