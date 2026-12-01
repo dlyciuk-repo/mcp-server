@@ -11,6 +11,7 @@ from domain_ops.clients.doh import DohClient
 from domain_ops.clients.rdap import RdapClient
 from domain_ops.clock import FixedClock
 from domain_ops.domain.changes import ChangeService
+from domain_ops.domain.limits import RateLimiter
 from domain_ops.server import Deps, build_server
 from domain_ops.storage.repository import Repository, connect
 from domain_ops.tools.runner import StaticIdentity
@@ -72,12 +73,22 @@ STATE_KEY = bytes(range(32))
 
 
 @pytest.fixture
-def changes(repo: Repository, clock: FixedClock) -> ChangeService:
-    return ChangeService(repo, clock)
+def limiter(repo: Repository, clock: FixedClock) -> RateLimiter:
+    return RateLimiter(repo, clock)
+
+
+@pytest.fixture
+def changes(repo: Repository, clock: FixedClock, limiter: RateLimiter) -> ChangeService:
+    return ChangeService(repo, clock, limiter=limiter)
 
 
 def make_server(
-    repo: Repository, rdap: RdapClient, doh: DohClient, changes: ChangeService, customer: str = "cust_acme"
+    repo: Repository,
+    rdap: RdapClient,
+    doh: DohClient,
+    changes: ChangeService,
+    customer: str = "cust_acme",
+    limiter: RateLimiter | None = None,
 ) -> Any:
     return build_server(
         Deps(
@@ -87,13 +98,16 @@ def make_server(
             identity=StaticIdentity(customer),
             changes=changes,
             request_state_key=STATE_KEY,
+            limiter=limiter or RateLimiter(repo, FixedClock()),
         )
     )
 
 
 @pytest.fixture
-def server(repo: Repository, rdap: RdapClient, doh: DohClient, changes: ChangeService) -> Any:
-    return make_server(repo, rdap, doh, changes)
+def server(
+    repo: Repository, rdap: RdapClient, doh: DohClient, changes: ChangeService, limiter: RateLimiter
+) -> Any:
+    return make_server(repo, rdap, doh, changes, limiter=limiter)
 
 
 def rdap_domain(name: str) -> dict[str, Any]:

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import secrets
 import sys
 
 import anyio
 import httpx
 
+from domain_ops.audit import configure_logging
 from domain_ops.auth import UnknownTokenError, customer_for_token, issue_token
 from domain_ops.clients.doh import DohClient
 from domain_ops.clients.rdap import RdapClient
@@ -24,6 +26,7 @@ from domain_ops.config import (
     token_account,
 )
 from domain_ops.domain.changes import ChangeService
+from domain_ops.domain.limits import RateLimiter
 from domain_ops.server import Deps, build_server
 from domain_ops.storage.repository import Repository, connect
 from domain_ops.tools.runner import StaticIdentity
@@ -44,8 +47,12 @@ def serve(settings: Settings, store: SecretStore) -> int:
         print(f"domain-ops: {exc} Server not started.", file=sys.stderr)
         return 2
 
+    configure_logging()
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # no per-request URL lines on stderr
+
     async def run() -> None:
         clock = SystemClock()
+        limiter = RateLimiter(repo, clock)
         async with httpx.AsyncClient(headers={"user-agent": "domain-ops-mcp"}) as http:
             deps = Deps(
                 repo=repo,
@@ -64,8 +71,9 @@ def serve(settings: Settings, store: SecretStore) -> int:
                     timeout_s=settings.upstream_timeout_s,
                 ),
                 identity=StaticIdentity(customer_id),
-                changes=ChangeService(repo, clock),
+                changes=ChangeService(repo, clock, limiter=limiter),
                 request_state_key=state_key,
+                limiter=limiter,
             )
             await build_server(deps).run_stdio_async()
 

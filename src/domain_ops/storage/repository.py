@@ -225,6 +225,37 @@ class Repository:
             (status, decided_at, confirmation_outcome, apply_result_json, rollback_result_json, change_id),
         )
 
+    # rate limits
+
+    def increment_counter(self, customer_id: str, bucket: str, window_start: str) -> int:
+        self._conn.execute(
+            """
+            INSERT INTO rate_limits (customer_id, bucket, window_start, count) VALUES (?, ?, ?, 1)
+            ON CONFLICT (customer_id, bucket, window_start) DO UPDATE SET count = count + 1
+            """,
+            (customer_id, bucket, window_start),
+        )
+        return self.counter(customer_id, bucket, window_start)
+
+    def counter(self, customer_id: str, bucket: str, window_start: str) -> int:
+        row = self._conn.execute(
+            "SELECT count FROM rate_limits WHERE customer_id = ? AND bucket = ? AND window_start = ?",
+            (customer_id, bucket, window_start),
+        ).fetchone()
+        return 0 if row is None else int(row["count"])
+
+    def prune_counters(self, customer_id: str, older_than: str) -> None:
+        self._conn.execute(
+            "DELETE FROM rate_limits WHERE customer_id = ? AND window_start < ?", (customer_id, older_than)
+        )
+
+    def recent_changes(self, customer_id: str, limit: int) -> list[ChangeRow]:
+        rows = self._conn.execute(
+            "SELECT * FROM changes WHERE customer_id = ? ORDER BY created_at DESC, id LIMIT ?",
+            (customer_id, limit),
+        ).fetchall()
+        return [ChangeRow(**dict(r)) for r in rows]
+
     # audit
 
     def add_audit(self, row: AuditRow) -> None:

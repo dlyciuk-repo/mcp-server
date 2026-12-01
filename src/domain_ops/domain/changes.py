@@ -17,6 +17,7 @@ from pydantic import TypeAdapter
 from domain_ops.clock import Clock
 from domain_ops.domain.confirmation import Outcome, apply_message, reverse, rollback_message
 from domain_ops.domain.errors import DomainError, ErrorCode
+from domain_ops.domain.limits import RateLimiter
 from domain_ops.domain.models import ApplyResult, DiffEntry, ProposeResult, RecordData, RollbackResult
 from domain_ops.domain.names import normalize_domain
 from domain_ops.domain.operations import parse_operations
@@ -28,9 +29,17 @@ _DIFF = TypeAdapter(list[DiffEntry])
 
 
 class ChangeService:
-    def __init__(self, repo: Repository, clock: Clock, *, proposal_ttl: timedelta = PROPOSAL_TTL) -> None:
+    def __init__(
+        self,
+        repo: Repository,
+        clock: Clock,
+        *,
+        limiter: RateLimiter | None = None,
+        proposal_ttl: timedelta = PROPOSAL_TTL,
+    ) -> None:
         self._repo = repo
         self._clock = clock
+        self._limiter = limiter or RateLimiter(repo, clock)
         self._ttl = proposal_ttl
 
     # propose
@@ -82,6 +91,7 @@ class ChangeService:
         replay = self._apply_gate(change)
         if replay is not None:
             return replay
+        self._limiter.check_write(customer_id)
         return apply_message(change.domain, _load(change.plan_json), json.loads(change.warnings_json))
 
     def apply(self, customer_id: str, change_id: str, outcome: Outcome) -> ApplyResult:
@@ -99,7 +109,9 @@ class ChangeService:
                 self._audit(customer_id, change.id, change.domain, "declined", outcome=outcome)
                 declined = True
             else:
+                self._limiter.check_write(customer_id)
                 result = self._write_apply(change, now)
+                self._limiter.record_write(customer_id)
         if declined:
             raise DomainError(
                 ErrorCode.CONFIRMATION_DECLINED, "The change was not approved. Nothing changed."
@@ -178,6 +190,7 @@ class ChangeService:
             return replay
         applied = ApplyResult.model_validate_json(change.apply_result_json or "")
         self._check_rollback_possible(change.domain, applied.diff)
+        self._limiter.check_write(customer_id)
         return rollback_message(change.domain, change.id, applied.diff)
 
     def rollback(self, customer_id: str, change_id: str, outcome: Outcome) -> RollbackResult:
@@ -195,7 +208,9 @@ class ChangeService:
             else:
                 applied = ApplyResult.model_validate_json(change.apply_result_json or "")
                 self._check_rollback_possible(change.domain, applied.diff)
+                self._limiter.check_write(customer_id)
                 result = self._write_rollback(change, applied.diff, now)
+                self._limiter.record_write(customer_id)
         if declined:
             raise DomainError(
                 ErrorCode.CONFIRMATION_DECLINED, "The rollback was not approved. Nothing changed."

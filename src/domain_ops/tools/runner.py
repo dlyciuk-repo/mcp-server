@@ -6,6 +6,7 @@ M3 adds audit logging and rate limits here, so every tool gets them at once.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
+from contextvars import ContextVar
 from typing import Any, Protocol
 
 from mcp.server.mcpserver import Context
@@ -15,6 +16,24 @@ from pydantic import BaseModel
 from domain_ops.domain.errors import DomainError, ErrorPayload, validation_error
 
 Handler = Callable[[str], Awaitable[tuple[BaseModel, str]]]
+
+# Customer of the request being handled; set by the audit middleware for every audited request.
+_CURRENT_CUSTOMER: ContextVar[str | None] = ContextVar("domain_ops_customer", default=None)
+
+
+def set_current_customer(customer_id: str | None) -> object:
+    return _CURRENT_CUSTOMER.set(customer_id)
+
+
+def reset_current_customer(token: object) -> None:
+    _CURRENT_CUSTOMER.reset(token)  # type: ignore[arg-type]
+
+
+def current_customer() -> str:
+    customer_id = _CURRENT_CUSTOMER.get()
+    if customer_id is None:
+        raise RuntimeError("No customer bound to this request.")  # fail closed
+    return customer_id
 
 
 class Identity(Protocol):

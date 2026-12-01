@@ -66,3 +66,10 @@ The first form had `confirm` defaulting to false, so approving needed two action
 ## D6. Error text repeats the structured details
 
 Some clients pass only the text part of a tool result to the model. The text of an error result now carries `field`, `retry_after_s` and `current_status` too, e.g. `VALIDATION_ERROR (field: changes[0].value): ...`, and hints no longer point at structured keys the model may not see. Found in a Claude Code CLI run on 2026-12-01.
+
+## D7. Audit and limits as one outermost middleware (M3)
+
+- `audit.AuditMiddleware` wraps every `tools/call` and `resources/read`: one JSON line on stderr (customer, tool, bounded arguments, result code, `change_id`, round, duration) and the 60-calls-a-minute limit. It is inserted at the front of `MCPServer.middleware`, ahead of the SDK's `requestState` check, so a forged state is logged (`PROTOCOL_ERROR`) and counted too. The SDK marks the middleware list as subject to change in 2.x minors; a test covers the forged-state log line.
+- The write limit (20 an hour) lives in `ChangeService`: checked before the dialog and again inside the write transaction, counted only after a write. Idempotent replays do not count. Counters are fixed windows in SQLite.
+- Static resources get no `Context` in SDK 2.3, so the middleware binds the customer to a context variable that `audit://changes` reads; without it the resource fails closed.
+- `httpx` request logging is set to WARNING, so stderr carries only the audit lines.

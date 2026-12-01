@@ -67,3 +67,12 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 
 CREATE INDEX IF NOT EXISTS audit_customer ON audit_log(customer_id, at);
+
+-- M3: per-customer fixed-window counters (PRD 5.6). Survive restarts and stateless HTTP.
+CREATE TABLE IF NOT EXISTS rate_limits (
+    customer_id  TEXT NOT NULL,
+    bucket       TEXT NOT NULL CHECK (bucket IN ('calls', 'writes')),
+    window_start TEXT NOT NULL,
+    count        INTEGER NOT NULL,
+    PRIMARY KEY (customer_id, bucket, window_start)
+);
