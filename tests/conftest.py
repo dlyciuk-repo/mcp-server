@@ -9,12 +9,12 @@ import respx
 
 from domain_ops.clients.doh import DohClient
 from domain_ops.clients.rdap import RdapClient
-from domain_ops.clock import FixedClock
 from domain_ops.domain.changes import ChangeService
 from domain_ops.domain.limits import RateLimiter
 from domain_ops.server import Deps, build_server
 from domain_ops.storage.repository import Repository, connect
 from domain_ops.tools.runner import StaticIdentity
+from tests.clock import FixedClock
 
 BOOTSTRAP_URL = "https://data.iana.org/rdap/dns.json"
 DOH_URL = "https://cloudflare-dns.com/dns-query"

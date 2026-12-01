@@ -16,12 +16,12 @@ from structlog.testing import capture_logs
 from domain_ops.auth import issue_token
 from domain_ops.clients.doh import DohClient
 from domain_ops.clients.rdap import RdapClient
-from domain_ops.clock import FixedClock
 from domain_ops.domain.changes import ChangeService
 from domain_ops.domain.limits import RateLimiter
 from domain_ops.http import RequestIdentity, build_http_app
 from domain_ops.server import Deps
 from domain_ops.storage.repository import Repository
+from tests.clock import FixedClock
 from tests.conftest import STATE_KEY
 
 pytestmark = pytest.mark.anyio

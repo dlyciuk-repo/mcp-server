@@ -10,9 +10,9 @@ from mcp_types import ElicitResult, InputRequiredResult
 
 from domain_ops.clients.doh import DohClient
 from domain_ops.clients.rdap import RdapClient
-from domain_ops.clock import FixedClock
 from domain_ops.domain.changes import ChangeService
 from domain_ops.storage.repository import Repository
+from tests.clock import FixedClock
 from tests.conftest import make_server
 
 pytestmark = pytest.mark.anyio

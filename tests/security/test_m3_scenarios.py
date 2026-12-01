@@ -14,10 +14,10 @@ from mcp_types import ElicitResult
 from structlog.testing import capture_logs
 
 from domain_ops.clients.cache import MAX_ENTRIES, TTLCache
-from domain_ops.clock import FixedClock
 from domain_ops.domain.changes import ChangeService
 from domain_ops.domain.limits import RateLimiter
 from domain_ops.storage.repository import Repository
+from tests.clock import FixedClock
 from tests.conftest import DOH_URL
 
 pytestmark = pytest.mark.anyio

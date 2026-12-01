@@ -10,8 +10,8 @@ import pytest
 from mcp import Client, StdioServerParameters
 
 from domain_ops.auth import issue_token
-from domain_ops.clock import FixedClock
 from domain_ops.storage.repository import Repository, connect
+from tests.clock import FixedClock
 
 pytestmark = pytest.mark.anyio
 
