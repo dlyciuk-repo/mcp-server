@@ -59,6 +59,58 @@ make token CUSTOMER=cust_acme PROFILE=http
 
 **Simplification:** HTTP uses static Bearer tokens checked by the server, not the MCP OAuth authorization flow. Requests without a valid token get HTTP 401 before the MCP layer. Over stateless HTTP, confirmations need a client on protocol 2026-07-28 (multi round-trip requests); older clients get `CONFIRMATION_UNAVAILABLE`.
 
+### Testing the HTTP mode
+
+1. Start the server and create a token. The last line printed by `make token` is the token; it is shown only once.
+
+   ```bash
+   make up
+   make token CUSTOMER=cust_acme PROFILE=http
+   export DOMAIN_OPS_HTTP_TOKEN='<the token>'
+   ```
+
+2. Check that requests without a valid token are refused:
+
+   ```bash
+   curl -i -X POST http://localhost:8000/mcp
+   curl -i -X POST http://localhost:8000/mcp -H "Authorization: Bearer wrong"
+   ```
+
+   Both answer `401` with `www-authenticate: Bearer realm="domain-ops"`.
+
+3. Run the whole flow with a real confirmation prompt:
+
+   ```bash
+   uv run python scripts/http_client.py
+   ```
+
+   [scripts/http_client.py](scripts/http_client.py) lists your domains, proposes an A record and applies it. The confirmation dialog is printed in the terminal with the text built by the server; type `y` to approve, anything else to refuse. `DOMAIN_OPS_HTTP_URL` and `DOMAIN_OPS_ZONE` override the endpoint and the zone.
+
+4. Optional: raw JSON-RPC with `curl`. Protocol 2026-07-28 needs the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers and a `_meta` envelope in the params:
+
+   ```bash
+   curl -s http://localhost:8000/mcp \
+     -H "Authorization: Bearer $DOMAIN_OPS_HTTP_TOKEN" \
+     -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
+     -H "MCP-Protocol-Version: 2026-07-28" -H "Mcp-Method: tools/call" -H "Mcp-Name: list_my_domains" \
+     -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_my_domains","arguments":{},
+          "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",
+                   "io.modelcontextprotocol/clientCapabilities":{}}}}'
+   ```
+
+   With an empty `clientCapabilities`, `apply_dns_change` answers `CONFIRMATION_UNAVAILABLE`. With `{"elicitation":{"form":{}}}` it answers `inputRequests` (the dialog text) and a `requestState`; finishing that second round by hand is tedious, so use the script for confirmations.
+
+5. Clean up: revoke the token inside the container and stop it.
+
+   ```bash
+   docker compose exec domain-ops domain-ops tokens revoke --profile http
+   make down
+   ```
+
+   `make down` keeps the database volume. To also delete it and start from the seed data next time, run `docker compose down -v`.
+
+Do not register the HTTP server in Claude Code with `claude mcp add --transport http … --header "Authorization: Bearer …"` for everyday use: the token would be stored in plain text in `~/.claude.json`. Use stdio with a Keychain profile instead.
+
 ## Known limitation: who confirms
 
 The confirmation dialog is shown by the MCP client. The model cannot forge it or write its text, but a user can configure a client to approve automatically. A production system would confirm high-risk changes outside the client (for example in the customer panel). That is out of scope here; see [docs/threat-model.md](docs/threat-model.md).

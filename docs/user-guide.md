@@ -148,6 +148,10 @@ claude mcp add domain-ops --env DOMAIN_OPS_PROFILE=bistro --env DOMAIN_OPS_DB_PA
 
 Start a new session. Switch back the same way with the `acme` profile.
 
+## Using the HTTP mode
+
+The server can also run in Docker over HTTP, with a Bearer token per request instead of a Keychain profile. Every customer then uses their own token against the same server. Setup and a step-by-step test (401 checks, a terminal client with a real confirmation prompt, raw JSON-RPC, clean-up) are in [README → Testing the HTTP mode](../README.md#testing-the-http-mode).
+
 ## Staying safe
 
 - **Read every dialog before approving.** It is the only point where a human decides; the agent cannot open, fill in or answer it, but it can ask for something you did not mean.

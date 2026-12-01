@@ -60,9 +60,10 @@ class KeychainStore:
 
     def delete(self, account: str) -> None:
         import keyring
-        from keyring.errors import PasswordDeleteError
+        from keyring.errors import KeyringError
 
-        with contextlib.suppress(PasswordDeleteError):  # already absent is fine
+        # Already absent, or no keyring at all (Docker): nothing to remove.
+        with contextlib.suppress(KeyringError):
             keyring.delete_password(KEYCHAIN_SERVICE, account)
 
 

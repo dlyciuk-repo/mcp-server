@@ -155,7 +155,7 @@ def tokens_revoke(settings: Settings, store: SecretStore, *, profile: str) -> in
     finally:
         repo.close()
     store.delete(token_account(profile))
-    print(f"Revoked {removed} token(s) of profile '{profile}' and removed it from the Keychain.")
+    print(f"Revoked {removed} token(s) of profile '{profile}'; its Keychain entry, if any, is removed.")
     return 0
 
 

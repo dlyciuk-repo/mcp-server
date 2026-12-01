@@ -195,3 +195,17 @@ def test_cli_tokens_create_print_only_skips_keychain(db: Path, capsys: pytest.Ca
     check = Repository(connect(db))
     assert customer_for_token(check, token) == "cust_acme"
     check.close()
+
+
+def test_keychain_store_without_keyring_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Docker has no keyring: reads return nothing and deletes are no-ops instead of crashing."""
+    import keyring
+    from keyring.backends.fail import Keyring as FailKeyring
+
+    from domain_ops.config import KeychainStore
+
+    monkeypatch.setattr(keyring, "get_keyring", lambda: FailKeyring())
+    keyring.set_keyring(FailKeyring())
+    store = KeychainStore()
+    assert store.get("anything") is None
+    store.delete("anything")
