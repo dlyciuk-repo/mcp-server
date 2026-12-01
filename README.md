@@ -5,6 +5,7 @@ An MCP server that lets a hosting company's support AI agent read domain data an
 Portfolio project. All customers and zones are fictional, use reserved names only (`.test`, `example.*`) and touch no real DNS provider. Not affiliated with any hosting company.
 
 - Requirements: [.ai/prd.md](.ai/prd.md) · stack: [.ai/tech-stack.md](.ai/tech-stack.md)
+- How to use it: [docs/user-guide.md](docs/user-guide.md)
 - Threats and mitigations: [docs/threat-model.md](docs/threat-model.md) · design decisions: [docs/decisions.md](docs/decisions.md) · demo: [docs/demo.md](docs/demo.md)
 
 ## What the agent gets
