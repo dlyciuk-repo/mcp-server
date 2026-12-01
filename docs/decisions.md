@@ -73,3 +73,13 @@ Some clients pass only the text part of a tool result to the model. The text of 
 - The write limit (20 an hour) lives in `ChangeService`: checked before the dialog and again inside the write transaction, counted only after a write. Idempotent replays do not count. Counters are fixed windows in SQLite.
 - Static resources get no `Context` in SDK 2.3, so the middleware binds the customer to a context variable that `audit://changes` reads; without it the resource fails closed.
 - `httpx` request logging is set to WARNING, so stderr carries only the audit lines.
+
+## D8. HTTP and delivery (M4)
+
+- **Own Bearer check instead of the SDK's OAuth plumbing.** The SDK's `token_verifier` expects OAuth resource metadata; static tokens (PRD 8) are checked by a small ASGI middleware (`http.py`) that answers 401 before the MCP layer and puts the customer on the request scope. `RequestIdentity` reads it for tools and for the `requestState` principal binding.
+- **Stateless Streamable HTTP with JSON responses.** No server-side sessions, so a legacy client's mid-call `elicitation/create` is impossible: those clients get `CONFIRMATION_UNAVAILABLE`. Clients on 2026-07-28 confirm through MRTR as on stdio.
+- **Host header allowlist** (local hosts, with and without a port) for DNS rebinding protection, also when the container binds 0.0.0.0. The compose file publishes the port on 127.0.0.1 only.
+- **No Keychain in containers.** `KeychainStore.get` returns nothing when no keyring backend exists, so the key falls back to `DOMAIN_OPS_REQUEST_STATE_KEY`. HTTP tokens are made with `tokens create --print-only` inside the container.
+- **gitleaks in CI runs from its container image pinned by digest**, not from `gitleaks-action`, which needs a licence key for organisation accounts.
+- **The image installs the project with `uv sync --no-editable`.** The default editable install points at `/app/src`, which the runtime stage does not copy; the first build failed with `ModuleNotFoundError: domain_ops`.
+- **Compose does not require the key to be set** (`${DOMAIN_OPS_REQUEST_STATE_KEY:-}`), so `docker compose down/exec` work without the script. Without the key the server refuses to start (`No request-state key ... Server not started`, exit 2), checked on 2026-12-01.

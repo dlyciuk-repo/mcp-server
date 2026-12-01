@@ -19,6 +19,7 @@ from mcp.server.elicitation import (
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.resolve import Elicit, Resolve
 from mcp_types import CallToolResult, ToolAnnotations
+from mcp_types.version import is_version_at_least
 from pydantic import BaseModel, Field
 
 from domain_ops.domain.changes import ChangeService
@@ -35,6 +36,7 @@ WRITE = ToolAnnotations(
     read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False
 )
 
+MRTR_VERSION = "2026-07-28"
 ChangeIdArg = Annotated[str, Field(description="change_id returned by propose_dns_change.")]
 
 
@@ -65,6 +67,11 @@ def _require_form_elicitation(ctx: Context) -> None:
         )
 
 
+def _uses_mrtr(ctx: Context) -> bool:
+    version = ctx.request_context.protocol_version
+    return is_version_at_least(version, MRTR_VERSION) if version else False
+
+
 def _outcome(answer: ElicitationResult[Confirm]) -> Outcome:
     if isinstance(answer, AcceptedElicitation):
         return "approved" if answer.data.confirm else "not_confirmed"
@@ -75,7 +82,12 @@ def _outcome(answer: ElicitationResult[Confirm]) -> Outcome:
     return "declined"  # unknown shape: fail closed
 
 
-def register(mcp: MCPServer, runner: ToolRunner, service: ChangeService) -> None:
+def register(
+    mcp: MCPServer, runner: ToolRunner, service: ChangeService, *, legacy_elicitation: bool = True
+) -> None:
+    """`legacy_elicitation=False` on stateless HTTP: there is no session for a mid-call
+    `elicitation/create`, so clients older than 2026-07-28 get CONFIRMATION_UNAVAILABLE."""
+
     def gate(ctx: Context, change_id: str, check: Any, allowed: frozenset[str]) -> Elicit[Confirm] | Gate:
         try:
             runner.guard_arguments(ctx, allowed)
@@ -84,6 +96,11 @@ def register(mcp: MCPServer, runner: ToolRunner, service: ChangeService) -> None
             if not isinstance(outcome, str):
                 return Replayed(result=outcome)
             _require_form_elicitation(ctx)
+            if not legacy_elicitation and not _uses_mrtr(ctx):
+                raise DomainError(
+                    ErrorCode.CONFIRMATION_UNAVAILABLE,
+                    "Confirmations over stateless HTTP need an MCP client on protocol 2026-07-28 or newer.",
+                )
             return Elicit(outcome, Confirm)
         except DomainError as exc:
             return Blocked(payload=exc.payload)

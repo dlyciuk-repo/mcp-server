@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     rdap_bootstrap_url: str = "https://data.iana.org/rdap/dns.json"
     doh_url: str = "https://cloudflare-dns.com/dns-query"
     upstream_timeout_s: float = 5.0
+    http_host: str = "127.0.0.1"
+    http_port: int = 8000
+    allowed_hosts: list[str] = ["127.0.0.1", "127.0.0.1:*", "localhost", "localhost:*", "[::1]", "[::1]:*"]
     cache_ttl_s: int = 300
 
 
@@ -43,8 +46,12 @@ class KeychainStore:
 
     def get(self, account: str) -> str | None:
         import keyring
+        from keyring.errors import KeyringError
 
-        return keyring.get_password(KEYCHAIN_SERVICE, account)
+        try:
+            return keyring.get_password(KEYCHAIN_SERVICE, account)
+        except KeyringError:
+            return None  # no keyring (Docker, CI): callers fall back to environment variables
 
     def set(self, account: str, value: str) -> None:
         import keyring

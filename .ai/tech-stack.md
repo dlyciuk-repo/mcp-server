@@ -1,6 +1,6 @@
 # Tech stack: Domain Ops MCP
 
-Version: 0.5 · Date: 2026-12-01 · Related document: `prd.md`
+Version: 0.6 · Date: 2026-12-01 · Related document: `prd.md`
 
 The stack is deliberately small: one library for MCP, one for validation, a standard database and standard quality tools. Every piece can be explained in one sentence in an interview.
 
@@ -90,9 +90,9 @@ Secrets (request-state key, Bearer tokens) are never stored in plain-text files 
 
 | Area | Choice |
 | --- | --- |
-| Container | Multi-stage `Dockerfile` on `python:3.13-slim` with `uv`, non-root user, database in a volume |
+| Container | Multi-stage `Dockerfile` on `python:3.13-slim` (pinned by digest) with `uv`, non-root user, read-only root filesystem, database in a volume, port published on 127.0.0.1 |
 | Local | `uv run domain-ops` for stdio; `make up` for HTTP mode in Docker (secrets from the Keychain, see Secrets) |
-| CI | GitHub Actions: `uv sync --locked`, ruff, mypy, pytest with coverage, gitleaks, image build. Actions pinned to a SHA. |
+| CI | GitHub Actions: `uv sync --locked`, ruff, mypy, pytest with coverage (floor 85%), gitleaks on the full history (container image pinned by digest), image build and a 401 smoke test. Actions pinned to commit SHAs. |
 | Dependencies | `uv.lock` committed, Dependabot for updates |
 
 ## Repository layout
@@ -104,33 +104,42 @@ mcp-server/                 # repository root; Python package: domain_ops
 │   └── tech-stack.md
 ├── docs/
 │   ├── threat-model.md
-│   └── decisions.md
+│   ├── decisions.md
+│   └── demo.md
 ├── spikes/                 # M0 throwaway proofs of concept; not packaged, excluded from coverage
 ├── src/domain_ops/
 │   ├── server.py           # MCPServer, tool/resource registration and annotations
 │   ├── config.py           # pydantic-settings
-│   ├── cli.py              # domain-ops: serve (default), secrets init, tokens create
-│   ├── auth.py             # token → customer_id, HTTP 401 middleware
+│   ├── cli.py              # domain-ops: serve [--http], db init, secrets init, tokens create/revoke
+│   ├── auth.py             # token → customer_id (hashing, rotation)
+│   ├── http.py             # stateless Streamable HTTP, Bearer 401 middleware
+│   ├── audit.py            # JSON call log and per-minute limit (middleware)
 │   ├── clock.py            # injectable clock
 │   ├── tools/
 │   │   ├── lookup.py       # lookup_domain, resolve_dns
 │   │   ├── zones.py        # list_my_domains, list_dns_records
-│   │   └── changes.py      # propose / apply / rollback, elicitation (MRTR)
+│   │   ├── changes.py      # propose / apply / rollback, confirmation resolvers
+│   │   ├── resources.py    # audit://changes
+│   │   └── runner.py       # argument guard, identity, error results
 │   ├── domain/
-│   │   ├── models.py       # Pydantic models: operations, records, results
+│   │   ├── models.py       # output models
+│   │   ├── operations.py   # operation union, schema, error mapping
+│   │   ├── changes.py      # ChangeService: lifecycle, apply, rollback
+│   │   ├── names.py        # domain normalization (IDNA)
 │   │   ├── validation.py   # DNS rules (types, values, CNAME, TTL, IP)
 │   │   ├── errors.py       # error codes from the PRD
-│   │   ├── confirmation.py # confirmation text, precheck resolvers, RequestStateSecurity setup
+│   │   ├── confirmation.py # confirmation form and server-built text
 │   │   └── limits.py       # per-customer limits
 │   ├── clients/
 │   │   ├── rdap.py         # IANA bootstrap + queries
 │   │   ├── doh.py
-│   │   └── cache.py
+│   │   ├── cache.py
+│   │   └── sanitize.py     # bounds for external data
 │   ├── storage/
 │   │   ├── schema.sql
 │   │   ├── seed.sql
 │   │   └── repository.py
-│   └── audit.py
+├── .github/              # CI workflow, Dependabot
 ├── tests/
 │   ├── unit/
 │   ├── integration/        # through the MCP client

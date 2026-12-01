@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.10"
+      - run: uv python install 3.13
+      - run: uv sync --locked
+      - run: uv run ruff check
+      - run: uv run ruff format --check
+      - run: uv run mypy src
+      - name: Tests (throwaway request-state key per run, no Keychain)
+        run: |
+          export DOMAIN_OPS_REQUEST_STATE_KEY="$(openssl rand -hex 32)"
+          uv run pytest --cov --cov-report=term --cov-fail-under=85
+
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: gitleaks (full history; image pinned by digest, no licence key needed)
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" \
+            ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git /repo --config /repo/.gitleaks.toml --redact --verbose
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    needs: checks
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build --tag domain-ops-mcp:ci .
+      - name: Smoke test (starts, rejects requests without a token)
+        run: |
+          docker run -d --name smoke -p 127.0.0.1:8000:8000 \
+            -e DOMAIN_OPS_REQUEST_STATE_KEY="$(openssl rand -hex 32)" domain-ops-mcp:ci
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8000/mcp || true)
+            [ "$code" = "401" ] && exit 0
+            sleep 1
+          done
+          docker logs smoke
+          exit 1

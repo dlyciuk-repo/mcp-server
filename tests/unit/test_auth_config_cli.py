@@ -79,6 +79,7 @@ def db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("DOMAIN_OPS_DB_PATH", str(path))
     monkeypatch.delenv("DOMAIN_OPS_PROFILE", raising=False)
     monkeypatch.delenv("DOMAIN_OPS_TOKEN", raising=False)
+    monkeypatch.delenv("DOMAIN_OPS_REQUEST_STATE_KEY", raising=False)
     monkeypatch.chdir(tmp_path)  # no stray .env
     return path
 
@@ -116,6 +117,7 @@ def test_cli_serve_fails_closed_with_unknown_token(
     db: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("DOMAIN_OPS_TOKEN", "not-a-real-token")
+    monkeypatch.setenv("DOMAIN_OPS_REQUEST_STATE_KEY", "ab" * 32)
     assert cli.main([], store=MemoryStore()) == 2
     err = capsys.readouterr().err
     assert "Unknown customer token" in err and "not-a-real-token" not in err
@@ -161,3 +163,35 @@ def test_cli_tokens_rotate_and_revoke(db: Path) -> None:
         customer_for_token(check, second)
     check.close()
     assert cli.main(["tokens", "revoke", "--profile", "acme"], store=store) == 0  # idempotent
+
+
+def test_cli_serve_fails_closed_without_request_state_key(
+    db: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["serve", "--http"], store=MemoryStore()) == 2
+    assert "request-state key" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("raw", ["zz" * 32, "ab" * 8])
+def test_request_state_key_must_be_32_hex_bytes(raw: str) -> None:
+    from domain_ops.config import load_request_state_key
+
+    with pytest.raises(MissingSecretError):
+        load_request_state_key(MemoryStore(), env={"DOMAIN_OPS_REQUEST_STATE_KEY": raw})
+
+
+def test_cli_tokens_create_print_only_skips_keychain(db: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    store = MemoryStore()
+    assert cli.main(["db", "init", "--seed"], store=store) == 0
+    capsys.readouterr()
+    assert (
+        cli.main(
+            ["tokens", "create", "--customer", "cust_acme", "--profile", "http", "--print-only"], store=store
+        )
+        == 0
+    )
+    token = capsys.readouterr().out.strip().splitlines()[-1]
+    assert store.data == {}
+    check = Repository(connect(db))
+    assert customer_for_token(check, token) == "cust_acme"
+    check.close()

@@ -37,7 +37,7 @@ class Deps:
     limiter: RateLimiter
 
 
-def build_server(deps: Deps) -> MCPServer:
+def build_server(deps: Deps, *, stateless: bool = False) -> MCPServer:
     def principal(ctx: Any) -> str:
         # Binds requestState to the customer; a state minted for another customer is rejected.
         return deps.identity.principal(ctx)
@@ -54,6 +54,6 @@ def build_server(deps: Deps) -> MCPServer:
     runner = ToolRunner(deps.identity)
     lookup.register(mcp, runner, deps.rdap, deps.doh)
     zones.register(mcp, runner, deps.repo)
-    changes.register(mcp, runner, deps.changes)
+    changes.register(mcp, runner, deps.changes, legacy_elicitation=not stateless)
     resources.register(mcp, deps.repo)
     return mcp
