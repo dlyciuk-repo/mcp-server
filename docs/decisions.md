@@ -40,3 +40,9 @@ Not verified in M0 (needs a human at a real client):
 
 - Which protocol version Claude Code CLI, the VS Code extension and MCP Inspector negotiate, and whether each shows the form. This picks the demo client.
 - Bearer middleware in front of stateless Streamable HTTP (moves to M4).
+
+## D3. Validation inside the tool body, plus an argument guard (M1)
+
+- Tool parameters that need business validation (domain, record type) are typed as `str` in the signature and validated in the body, so a bad value returns `VALIDATION_ERROR` with `field` instead of the SDK's text-only error. The JSON Schema still lists allowed values (`enum` via `json_schema_extra`) for the model.
+- Every tool runs through `tools/runner.py`, which compares the raw call arguments with the tool's allowed names and rejects anything else with `VALIDATION_ERROR` (fixes the D2 finding that the SDK drops unknown top-level arguments). A smuggled `customer_id` is rejected, not ignored.
+- Nested Pydantic models (M2 operations) keep `extra="forbid"`; their schema errors may still come back as SDK text. Decide in M2 whether to validate the `changes` payload in the body as well.

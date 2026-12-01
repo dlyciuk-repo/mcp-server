@@ -1,0 +1,79 @@
+"""Configuration (non-sensitive, from env / .env) and secrets (Keychain first, env fallback)."""
+
+from __future__ import annotations
+
+import contextlib
+import os
+from pathlib import Path
+from typing import Protocol
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+KEYCHAIN_SERVICE = "domain-ops-mcp"
+REQUEST_STATE_KEY_ACCOUNT = "request-state-key"
+
+
+def token_account(profile: str) -> str:
+    return f"token:{profile}"
+
+
+class Settings(BaseSettings):
+    """Non-sensitive settings. Secrets never live here."""
+
+    model_config = SettingsConfigDict(env_prefix="DOMAIN_OPS_", env_file=".env", extra="ignore")
+
+    db_path: Path = Path("domain_ops.db")
+    profile: str | None = None
+    rdap_bootstrap_url: str = "https://data.iana.org/rdap/dns.json"
+    doh_url: str = "https://cloudflare-dns.com/dns-query"
+    upstream_timeout_s: float = 5.0
+    cache_ttl_s: int = 300
+
+
+class SecretStore(Protocol):
+    def get(self, account: str) -> str | None: ...
+
+    def set(self, account: str, value: str) -> None: ...
+
+    def delete(self, account: str) -> None: ...
+
+
+class KeychainStore:
+    """macOS Keychain via `keyring`, service `domain-ops-mcp`."""
+
+    def get(self, account: str) -> str | None:
+        import keyring
+
+        return keyring.get_password(KEYCHAIN_SERVICE, account)
+
+    def set(self, account: str, value: str) -> None:
+        import keyring
+
+        keyring.set_password(KEYCHAIN_SERVICE, account, value)
+
+    def delete(self, account: str) -> None:
+        import keyring
+        from keyring.errors import PasswordDeleteError
+
+        with contextlib.suppress(PasswordDeleteError):  # already absent is fine
+            keyring.delete_password(KEYCHAIN_SERVICE, account)
+
+
+class MissingSecretError(RuntimeError):
+    """A required secret is missing: the server must not start (fail closed)."""
+
+
+def load_stdio_token(settings: Settings, store: SecretStore, env: dict[str, str] | None = None) -> str:
+    """Token for stdio: Keychain entry for DOMAIN_OPS_PROFILE, else DOMAIN_OPS_TOKEN (CI, Docker)."""
+    environ = os.environ if env is None else env
+    if settings.profile:
+        token = store.get(token_account(settings.profile))
+        if token:
+            return token
+    token = environ.get("DOMAIN_OPS_TOKEN")
+    if token:
+        return token
+    raise MissingSecretError(
+        "No customer token. Set DOMAIN_OPS_PROFILE to a profile created with "
+        "`domain-ops tokens create`, or DOMAIN_OPS_TOKEN in CI/Docker."
+    )
