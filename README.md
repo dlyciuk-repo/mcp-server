@@ -123,4 +123,4 @@ make check
 
 Runs `ruff`, `mypy --strict` and `pytest` with a coverage floor of 85% (the same as CI). `uv run pre-commit install` adds ruff, mypy and gitleaks as git hooks. CI (GitHub Actions, actions pinned to commit SHAs) also scans the full history with gitleaks and builds and smoke-tests the image.
 
-Layout: `domain/` holds the rules and the change lifecycle without MCP; `tools/` is a thin MCP layer; `clients/` talks to RDAP and DoH; `storage/` is SQLite. `spikes/` is the throwaway M0 proof of concept.
+Layout: `domain/` holds the rules and the change lifecycle without MCP; `tools/` is a thin MCP layer; `clients/` talks to RDAP and DoH; `storage/` is SQLite.

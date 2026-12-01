@@ -8,7 +8,7 @@ Any applied change or rollback invalidates every open proposal for the zone (`ZO
 
 ## D2. M0 spike results (mcp SDK 2.3.0, 2026-12-01)
 
-Spike code: `spikes/` (throwaway). Run with `uv run pytest spikes -q`. All 21 spike tests pass.
+The spike code lived in `spikes/` and was removed after M4; it is in commit `d8ddd46`. All 21 spike tests passed at the time.
 
 Verified in code:
 

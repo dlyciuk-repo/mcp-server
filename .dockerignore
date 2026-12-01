@@ -5,7 +5,6 @@
 *.db-*
 .ai
 docs
-spikes
 tests
 .pytest_cache
 .mypy_cache

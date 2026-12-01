@@ -41,13 +41,13 @@ In SDK v1 the server class was called `FastMCP`; in v2 it is `MCPServer`. The se
 
 Missing or unknown Bearer token over HTTP: an ASGI middleware returns 401 with `WWW-Authenticate: Bearer` before the MCP layer.
 
-Confirmations: form-mode elicitation behind one `Confirmer` interface (`domain/confirmation.py`) with two implementations:
+Confirmations: form-mode elicitation through the SDK resolver pattern (`tools/changes.py`); the SDK picks the mechanism from the negotiated protocol:
 
 | Negotiated protocol | Mechanism | State |
 | --- | --- | --- |
 | 2026-07-28 | Multi Round-Trip Requests (`InputRequiredResult` in SDK v2) | None in memory: the `change_id` lives in the database and `requestState` is sealed by the SDK |
-| Older, client declared `elicitation`, session available (stdio, stateful HTTP) | Classic `elicitation/create` request inside the tool call | Held by the open call |
-| Older, stateless HTTP or no `elicitation` capability | None | `CONFIRMATION_UNAVAILABLE` |
+| Older, client declared `elicitation`, session available (stdio) | Classic `elicitation/create` request inside the tool call | Held by the open call |
+| Older, over HTTP (stateless) or without the `elicitation` capability | None | `CONFIRMATION_UNAVAILABLE` |
 
 Clients for testing:
 
@@ -106,7 +106,6 @@ mcp-server/                 # repository root; Python package: domain_ops
 │   ├── threat-model.md
 │   ├── decisions.md
 │   └── demo.md
-├── spikes/                 # M0 throwaway proofs of concept; not packaged, excluded from coverage
 ├── src/domain_ops/
 │   ├── server.py           # MCPServer, tool/resource registration and annotations
 │   ├── config.py           # pydantic-settings
@@ -164,14 +163,6 @@ mcp-server/                 # repository root; Python package: domain_ops
 - No changes outside the task's scope. A new dependency needs a justification in the PR description.
 - Before handing off a task: `uv run ruff check`, `uv run mypy src`, `uv run pytest`.
 
-## To verify at project start (milestone M0)
+## Verified at project start (milestone M0)
 
-Each item is proven with a spike in `spikes/`; the outcome goes to `docs/decisions.md`.
-
-- A tool (not only a prompt or resource) on `MCPServer` returning `InputRequiredResult` with an elicitation request and our own signed `requestState`, and reading the answer on the retry (https://py.sdk.modelcontextprotocol.io/v2/handlers/multi-round-trip/).
-- The legacy `elicitation/create` path from a tool when the client negotiates an older protocol version, and how the server detects the negotiated version and the client's `elicitation` capability.
-- Tool annotations and structured output (output schema from a Pydantic model) in `MCPServer`.
-- Returning a tool error result (`isError`) with structured content carrying our error code.
-- Which protocol version Claude Code CLI, the VS Code extension and MCP Inspector negotiate, and whether each shows the elicitation form. The answer picks the demo client.
-- Bearer middleware in front of the Streamable HTTP app in stateless mode.
-- The exact `mcp` version to pin.
+All open points were settled in M0 and later milestones; the findings are in `docs/decisions.md`: the SDK API for multi round-trip confirmations, the legacy elicitation path, annotations and structured output (D2), write-flow details and client behaviour (D4, D5), and HTTP with Bearer tokens (D8). `mcp` is locked at 2.3.0.

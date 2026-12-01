@@ -6,7 +6,6 @@ import pytest
 
 from domain_ops import cli
 from domain_ops.auth import UnknownTokenError, customer_for_token, hash_token, issue_token
-from domain_ops.clock import FixedClock
 from domain_ops.config import (
     REQUEST_STATE_KEY_ACCOUNT,
     MissingSecretError,
@@ -15,6 +14,7 @@ from domain_ops.config import (
     token_account,
 )
 from domain_ops.storage.repository import Repository, connect
+from tests.clock import FixedClock
 
 
 class MemoryStore:

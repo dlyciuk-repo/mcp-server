@@ -5,5 +5,4 @@ useDefault = true
 description = "Fixed, non-secret test fixtures"
 paths = [
   '''tests/conftest\.py''',
-  '''spikes/.*''',
 ]

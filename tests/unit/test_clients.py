@@ -8,8 +8,8 @@ from domain_ops.clients.cache import TTLCache
 from domain_ops.clients.doh import DohClient
 from domain_ops.clients.rdap import RdapClient, parse_bootstrap
 from domain_ops.clients.sanitize import cap, clean
-from domain_ops.clock import FixedClock
 from domain_ops.domain.errors import DomainError, ErrorCode
+from tests.clock import FixedClock
 from tests.conftest import BOOTSTRAP, BOOTSTRAP_URL, DOH_URL, rdap_domain
 
 pytestmark = pytest.mark.anyio
