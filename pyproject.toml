@@ -1,0 +1,56 @@
+[project]
+name = "domain-ops"
+version = "0.1.0"
+description = "MCP server that lets a support AI agent read domain data and safely change DNS records"
+requires-python = ">=3.13"
+dependencies = [
+    "httpx>=0.29.0",
+    "idna>=3.20",
+    "keyring>=25.7.0",
+    "mcp>=2.3,<3",
+    "pydantic-settings>=2.16.3",
+    "structlog>=26.1.0",
+]
+
+[project.scripts]
+domain-ops = "domain_ops.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "anyio>=4.16.0",
+    "mypy>=2.4.1",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "respx>=0.23.1",
+    "ruff>=0.17.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
+
+[tool.coverage.run]
+source = ["domain_ops"]
+branch = true
+
+[tool.ruff]
+line-length = 110
+target-version = "py313"
+extend-exclude = ["spikes"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S104", "S105", "S106"]
+
+[tool.mypy]
+strict = true
+python_version = "3.13"
+files = ["src"]

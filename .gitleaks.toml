@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fixed, non-secret test fixtures"
+paths = [
+  '''tests/conftest\.py''',
+  '''spikes/.*''',
+]

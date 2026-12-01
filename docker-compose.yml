@@ -1,0 +1,22 @@
+services:
+  domain-ops:
+    build: .
+    image: domain-ops-mcp:local
+    ports:
+      - "127.0.0.1:8000:8000"   # local only
+    environment:
+      # Passed in by scripts/compose-up.sh from the macOS Keychain; never stored in a file.
+      # Empty when compose runs without the script: the server then refuses to start (fail closed).
+      DOMAIN_OPS_REQUEST_STATE_KEY: ${DOMAIN_OPS_REQUEST_STATE_KEY:-}
+    volumes:
+      - domain-ops-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  domain-ops-data:

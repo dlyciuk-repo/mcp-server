@@ -1,0 +1,97 @@
+# CI for Domain Ops MCP: code quality and tests, secret scanning, and a container build with a smoke test.
+# Third-party actions and images are pinned to a commit SHA or image digest (supply-chain rule); the
+# comment after each pin names the human-readable version. Dependabot proposes updates.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The workflow only reads the repository; it never writes to it or to releases.
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Lint, types and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the code (no stored Git credentials)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv (same version as in the Dockerfile)
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.10"
+
+      - name: Install Python 3.13
+        run: uv python install 3.13
+
+      - name: Install dependencies exactly as in uv.lock (fails if the lockfile is out of date)
+        run: uv sync --locked
+
+      - name: Lint (ruff rules, incl. security checks)
+        run: uv run ruff check
+
+      - name: Check formatting (no changes are made)
+        run: uv run ruff format --check
+
+      - name: Type check src/ (mypy --strict)
+        run: uv run mypy src
+
+      - name: Run tests with coverage; fail below 85%
+        # A throwaway request-state key per run: CI has no Keychain and needs no real secret.
+        run: |
+          export DOMAIN_OPS_REQUEST_STATE_KEY="$(openssl rand -hex 32)"
+          uv run pytest --cov --cov-report=term --cov-fail-under=85
+
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the full history (every commit gets scanned)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Scan all commits for secrets; findings are redacted in the log
+        # Runs the gitleaks container image pinned by digest (gitleaks-action needs a licence key for
+        # organisation accounts). .gitleaks.toml allows the fixed, non-secret test fixtures.
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" \
+            ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git /repo --config /repo/.gitleaks.toml --redact --verbose
+
+  image:
+    name: Build and smoke-test the Docker image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    needs: checks # only build an image from code that passed lint, types and tests
+    steps:
+      - name: Check out the code (no stored Git credentials)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the image (base images pinned by digest in the Dockerfile)
+        run: docker build --tag domain-ops-mcp:ci .
+
+      - name: Start the container and check it answers 401 without a Bearer token
+        # Proves the image starts (database seeded, key accepted) and that the auth layer sits in front
+        # of MCP. Waits up to 30 s; on failure prints the container log.
+        run: |
+          docker run -d --name smoke -p 127.0.0.1:8000:8000 \
+            -e DOMAIN_OPS_REQUEST_STATE_KEY="$(openssl rand -hex 32)" domain-ops-mcp:ci
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8000/mcp || true)
+            [ "$code" = "401" ] && exit 0
+            sleep 1
+          done
+          docker logs smoke
+          exit 1
